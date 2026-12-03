@@ -116,7 +116,7 @@ Cada grupo avanza con offsets propios. Con 3 particiones y `concurrency: 3`, cad
 | `ms-pedidos360-users/.../service/OrderAnalyticsService.java` | Idempotente: `findFirstByEventId` antes de grabar |
 | `ms-pedidos360-users/.../repository/AuditEntryRepository.java` | `findFirstByEventId` |
 
-**Decisión técnica:** se usa `StringSerializer`/`StringDeserializer` + `ObjectMapper` de Jackson 3 (`tools.jackson`), no `JsonSerializer`, para no mezclar Jackson 2 y 3 en el classpath de Spring Boot 4.1. El starter correcto es `org.springframework.boot:spring-boot-starter-kafka`. En users, `spring.kafka.listener.ack-mode: manual` permite `ack.acknowledge()` y `ack.nack(Duration)`, y confirma los offsets en bloque al terminar cada poll (con `manual_immediate` el commit síncrono por mensaje limitaba el consumo; ver `docs/STRESS-TEST-KAFKA.md`).
+**Decisión técnica:** se usa `StringSerializer`/`StringDeserializer` + `ObjectMapper` de Jackson 3 (`tools.jackson`), no `JsonSerializer`, para no mezclar Jackson 2 y 3 en el classpath de Spring Boot 4.1. El starter correcto es `org.springframework.boot:spring-boot-starter-kafka`. En users, `spring.kafka.listener.ack-mode: manual` permite `ack.acknowledge()` y `ack.nack(Duration)`, y confirma los offsets en bloque al terminar cada poll (con `manual_immediate` el commit síncrono por mensaje limitaba el consumo).
 
 **Ojo con el YAML:** hay dos bloques distintos. `spring.kafka` (indentado, config del cliente) y `kafka:` raíz (columna 0, nombres de tópicos/grupos propios). No son lo mismo.
 

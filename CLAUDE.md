@@ -331,7 +331,7 @@ src/test/java/...                     # Tests (cobertura mínima actual)
   - Productor: `acks=all`, idempotencia activada, clave = `orderId` para
     conservar el orden por pedido.
   - Consumidor: `ack-mode: manual` (commit de offsets en bloque por poll; no
-    volver a `manual_immediate`, ver `docs/STRESS-TEST-KAFKA.md`); ACK solo cuando el efecto se
+    volver a `manual_immediate`); ACK solo cuando el efecto se
     guardó. Idempotencia por `eventId` en la auditoría.
   - Errores: payload inválido → `InvalidEventPayloadException` → DLT;
     fallo transitorio → reintentos acotados → DLT (`<topico>.DLT`).

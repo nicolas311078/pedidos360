@@ -21,7 +21,7 @@ import java.time.LocalDateTime;
  * El indice sobre event_id sostiene la comprobacion de idempotencia
  * (findFirstByEventId) que se hace antes de cada insercion: sin el, cada
  * mensaje recorre la tabla completa y el consumidor se frena a medida que
- * crece la auditoria (ver docs/STRESS-TEST-KAFKA.md).
+ * crece la auditoria.
  */
 @Entity
 @Table(name = "audit_entries", indexes = @Index(name = "idx_audit_entries_event_id", columnList = "event_id"))

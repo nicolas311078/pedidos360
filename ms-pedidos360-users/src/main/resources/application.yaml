@@ -48,8 +48,8 @@ spring:
       # ACK manual: el consumidor llama a acknowledge() solo cuando la analitica
       # se guardo. Con "manual" Spring confirma los offsets reconocidos en bloque
       # al terminar cada poll; "manual_immediate" hace un commit sincrono por
-      # mensaje y, en la prueba de estres, limitaba el consumo a ~70 eventos/s
-      # (ver docs/STRESS-TEST-KAFKA.md). Ante una caida se pueden reentregar los
+      # mensaje y, en la prueba de estres, limitaba el consumo a ~70 eventos/s.
+      # Ante una caida se pueden reentregar los
       # mensajes del ultimo poll: la idempotencia por eventId evita duplicados.
       ack-mode: ${KAFKA_LISTENER_ACK_MODE:manual}
       # 3 hilos por listener: cada hilo toma una de las 3 particiones del topico.
@@ -143,3 +143,9 @@ kafka:
   retry:
     interval-ms: ${KAFKA_RETRY_INTERVAL_MS:2000}
     max-attempts: ${KAFKA_RETRY_MAX_ATTEMPTS:3}
+  load-test:
+    enabled: ${KAFKA_LOAD_TEST_ENABLED:false}
+    topic: ${KAFKA_LOAD_TEST_TOPIC:demo-estres-topic}
+    group-id: ${KAFKA_LOAD_TEST_GROUP:demo-estres-slow-consumer}
+    delay-ms: ${KAFKA_LOAD_TEST_DELAY_MS:10}
+    concurrency: 1
