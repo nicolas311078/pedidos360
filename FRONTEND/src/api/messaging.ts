@@ -80,6 +80,9 @@ export interface KafkaTopicInfo {
   name: string
   partitions: number
   replicationFactor: number
+  retentionMs?: number | null
+  cleanupPolicy?: string | null
+  minInsyncReplicas?: number | null
 }
 
 export interface KafkaGroupInfo {
@@ -106,3 +109,22 @@ export const createKafkaTopic = (body: NewKafkaTopic) => api.post('/api/kafka/to
 
 export const deleteKafkaTopic = (name: string) =>
   api.delete(`/api/kafka/topics/${encodeURIComponent(name)}`)
+
+/** Inicio (earliest, replay) o final (latest) de cada particion. */
+export type KafkaOffsetTarget = 'earliest' | 'latest'
+
+export interface ResetKafkaOffsets {
+  /** Si se omite, se aplica a todos los topicos que el grupo tiene confirmados. */
+  topic?: string
+  to: KafkaOffsetTarget
+}
+
+/** Elimina un consumer group sin consumidores activos (409 si esta activo). */
+export const deleteKafkaGroup = (groupId: string) =>
+  api.delete(`/api/kafka/consumer-groups/${encodeURIComponent(groupId)}`)
+
+/** Reinicia los offsets de un grupo detenido; devuelve el nuevo offset por particion. */
+export const resetKafkaGroupOffsets = (groupId: string, body: ResetKafkaOffsets) =>
+  api
+    .post<Record<string, number>>(`/api/kafka/consumer-groups/${encodeURIComponent(groupId)}/reset-offsets`, body)
+    .then((r) => r.data)

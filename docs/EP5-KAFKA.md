@@ -33,14 +33,37 @@ Kafka **se agrega**, no reemplaza a RabbitMQ. RabbitMQ sigue siendo el canal tra
 | `kafka-ui` | `provectuslabs/kafka-ui:v0.7.2` | Consola web | http://localhost:8085 |
 | `ms-pedidos360-messaging-admin` | build local | Admin REST de Rabbit + Kafka | http://localhost:8084 |
 
-Parámetros relevantes: `KAFKA_DEFAULT_REPLICATION_FACTOR=3`, `KAFKA_NUM_PARTITIONS=3`, `min.insync.replicas=2`, `auto.create.topics.enable=true`, retención 168 h.
+Parámetros del broker (valores por defecto): `KAFKA_DEFAULT_REPLICATION_FACTOR=3`, `KAFKA_NUM_PARTITIONS=3`, `min.insync.replicas=2`, retención 168 h. Cada broker tiene `healthcheck` y los servicios que usan Kafka esperan a que los 3 estén sanos (`service_healthy`).
 
-Tópicos creados:
+### Dónde se definen los tópicos
 
-| Tópico | Particiones | Réplicas | Productor | Consumidor |
-|---|---:|---:|---|---|
-| `pedidos.creados.v1` | 3 | 3 | orders | `pedidos-created-group` (users) |
-| `pedidos.estados.v1` | 3 | 3 | orders | `pedidos-status-group` (users) |
+Los tópicos **los declara el código**, no el broker: `ms-pedidos360-orders/.../config/KafkaTopicsConfig.java` crea un bean `NewTopic` por tópico con `TopicBuilder`, leyendo `KafkaTopicsProperties` (bloque `kafka:` de `application.yaml`). `KafkaAdmin` los crea al arrancar y, con `spring.kafka.admin.modify-topic-configs=true`, actualiza la configuración de los que ya existían. El auto-create del broker queda solo como red de seguridad.
+
+| Tópico | Particiones | Réplicas | Retención | cleanup.policy | Para qué |
+|---|---:|---:|---|---|---|
+| `pedidos.creados.v1` | 3 | 3 | 7 días | `delete` | Hechos inmutables para analítica reciente y replay corto |
+| `pedidos.estados.v1` | 3 | 3 | 30 días | `compact,delete` | Ciclo de vida del pedido (clave `orderId`): compact conserva siempre el último estado de cada pedido |
+| `pedidos.creados.v1.DLT` | 3 | 3 | 30 días | `delete` | Mensajes de pedidos creados que fallaron tras los reintentos |
+| `pedidos.estados.v1.DLT` | 3 | 3 | 30 días | `delete` | Ídem para cambios de estado |
+
+Variables: `KAFKA_PARTITIONS`, `KAFKA_REPLICATION_FACTOR`, `KAFKA_MIN_INSYNC_REPLICAS`, `KAFKA_CREATED_RETENTION_MS`, `KAFKA_STATUS_RETENTION_MS`, `KAFKA_CREATED_CLEANUP_POLICY`, `KAFKA_STATUS_CLEANUP_POLICY`.
+
+### Consumer groups y paralelismo
+
+| Consumer group | Tópico | Servicio | Hilos |
+|---|---|---|---|
+| `pedidos-created-group` | `pedidos.creados.v1` | users | 3 (`spring.kafka.listener.concurrency`) |
+| `pedidos-status-group` | `pedidos.estados.v1` | users | 3 |
+
+Cada grupo avanza con offsets propios. Con 3 particiones y `concurrency: 3`, cada hilo toma una partición; si se escala users a más réplicas, las particiones se reparten entre ellas (máximo 3 consumidores activos por grupo). Cualquier otro microservicio puede leer los mismos tópicos con un grupo nuevo sin afectar a estos.
+
+### Manejo de errores del consumidor
+
+`KafkaConsumerErrorConfig` (users) define un `DefaultErrorHandler` con `DeadLetterPublishingRecoverer`:
+
+- **Payload inválido** (JSON roto o sin `orderId`): `InvalidEventPayloadException`, sin reintento, va directo al `.DLT`.
+- **Fallo al procesar** (p. ej. base de datos caída): 3 reintentos cada 2 s (`kafka.retry.*`) y luego al `.DLT`.
+- El offset se confirma al enviar al DLT, así que un mensaje defectuoso no bloquea la partición. Los `.DLT` se inspeccionan en Kafka UI.
 
 ---
 
@@ -71,7 +94,7 @@ Tópicos creados:
   "orderId": 58,
   "userEmail": "cliente@tudominio.cl",
   "previousStatus": "CREADO",
-  "status": "ACEPTADO",
+  "newStatus": "ACEPTADO",
   "total": "2000.00",
   "occurredAt": "2026-11-23T08:17:10.1200000"
 }
@@ -85,13 +108,15 @@ Tópicos creados:
 |---|---|
 | `ms-pedidos360-orders/.../messaging/KafkaEventPublisher.java` | Serializa con `tools.jackson.databind.ObjectMapper` y envía con `KafkaTemplate<String,String>` |
 | `ms-pedidos360-orders/.../messaging/OrderEventBridge.java` | Puente dual Rabbit + Kafka tras el commit |
-| `ms-pedidos360-orders/.../config/KafkaTopicsProperties.java` | Nombres de tópicos desde configuración |
+| `ms-pedidos360-orders/.../config/KafkaTopicsProperties.java` | Nombres, particiones, réplicas, retención y cleanup desde configuración |
+| `ms-pedidos360-orders/.../config/KafkaTopicsConfig.java` | Crea los tópicos y sus `.DLT` (beans `NewTopic`) |
+| `ms-pedidos360-users/.../config/KafkaConsumerErrorConfig.java` | Reintentos acotados y dead letter topic |
 | `ms-pedidos360-users/.../messaging/KafkaOrderCreatedConsumer.java` | Consume `pedidos.creados.v1`, ACK manual, NACK con reintento |
 | `ms-pedidos360-users/.../messaging/KafkaOrderStatusConsumer.java` | Consume `pedidos.estados.v1` |
 | `ms-pedidos360-users/.../service/OrderAnalyticsService.java` | Idempotente: `findFirstByEventId` antes de grabar |
 | `ms-pedidos360-users/.../repository/AuditEntryRepository.java` | `findFirstByEventId` |
 
-**Decisión técnica:** se usa `StringSerializer`/`StringDeserializer` + `ObjectMapper` de Jackson 3 (`tools.jackson`), no `JsonSerializer`, para no mezclar Jackson 2 y 3 en el classpath de Spring Boot 4.1. El starter correcto es `org.springframework.boot:spring-boot-starter-kafka`. En users, `spring.kafka.listener.ack-mode: manual_immediate` permite `ack.acknowledge()` y `ack.nack(Duration)`.
+**Decisión técnica:** se usa `StringSerializer`/`StringDeserializer` + `ObjectMapper` de Jackson 3 (`tools.jackson`), no `JsonSerializer`, para no mezclar Jackson 2 y 3 en el classpath de Spring Boot 4.1. El starter correcto es `org.springframework.boot:spring-boot-starter-kafka`. En users, `spring.kafka.listener.ack-mode: manual` permite `ack.acknowledge()` y `ack.nack(Duration)`, y confirma los offsets en bloque al terminar cada poll (con `manual_immediate` el commit síncrono por mensaje limitaba el consumo; ver `docs/STRESS-TEST-KAFKA.md`).
 
 **Ojo con el YAML:** hay dos bloques distintos. `spring.kafka` (indentado, config del cliente) y `kafka:` raíz (columna 0, nombres de tópicos/grupos propios). No son lo mismo.
 
@@ -105,8 +130,12 @@ Variables de entorno: `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_CREATED_TOPIC`, `KAFKA_S
 
 | Ruta | Descripción |
 |---|---|
-| `GET /api/kafka/topics` · `POST` · `DELETE /{name}` | Administración de tópicos (AdminClient) |
+| `GET /api/kafka/topics` · `POST` · `DELETE /{name}` | Lista tópicos con particiones, réplicas, retención y cleanup; crea y elimina (AdminClient) |
+| `PUT /api/kafka/topics/{name}/config` | Actualiza retención y `cleanup.policy` (`incrementalAlterConfigs`) |
+| `PUT /api/kafka/topics/{name}/partitions` | Aumenta las particiones (`createPartitions`) |
 | `GET /api/kafka/consumer-groups` | Estado, miembros y lag calculado con `listOffsets(latest)` |
+| `DELETE /api/kafka/consumer-groups/{groupId}` | Elimina un grupo sin miembros activos (`deleteConsumerGroups`) |
+| `POST /api/kafka/consumer-groups/{groupId}/reset-offsets` | Reinicia offsets a `earliest`/`latest` con el grupo detenido (`alterConsumerGroupOffsets`) |
 | `GET /api/kafka/brokers` | Nodos del cluster |
 | `GET/POST/DELETE /api/messaging/*` | Consola Rabbit existente (validación `400`, recursos protegidos `409`) |
 
@@ -174,7 +203,7 @@ curl http://localhost:8084/api/kafka/consumer-groups   # lag = 0
 | Síntoma | Causa / solución |
 |---|---|
 | `spring-kafka` no compila | Boot 4.1 usa `spring-boot-starter-kafka` |
-| `ack.nack(Duration)` no existe | En users falta `ack-mode: manual_immediate` |
+| `ack.nack(Duration)` no existe | En users falta un `ack-mode` manual (`manual` o `manual_immediate`) |
 | Jackson 2/3 conflict | Usar `tools.jackson.databind.ObjectMapper` y String serializer |
 | `localhost:8084` no responde desde el BFF | Dentro de Compose la URL es `http://ms-pedidos360-messaging-admin:8084` |
 | Imagen de Kafka UI incorrecta | Usar `provectuslabs/kafka-ui:v0.7.2` |

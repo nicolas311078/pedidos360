@@ -75,9 +75,19 @@ public class KafkaEventPublisher {
                 new RecordHeader("x-event-type", eventType(event).getBytes(StandardCharsets.UTF_8)),
                 new RecordHeader("x-event-id", eventId(event).getBytes(StandardCharsets.UTF_8)));
 
-        kafkaTemplate.send(new ProducerRecord<>(topic, null, key, payload, headers));
-
-        log.info("Evento publicado -> topico '{}' key '{}' body={}", topic, key, payload);
+        // send() es asincrono: el resultado real (particion/offset o error) llega
+        // en el callback, cuando el broker confirma con acks=all.
+        kafkaTemplate.send(new ProducerRecord<>(topic, null, key, payload, headers))
+                .whenComplete((result, ex) -> {
+                    if (ex != null) {
+                        log.error("Fallo al publicar en Kafka -> topico '{}' key '{}' body={}",
+                                topic, key, payload, ex);
+                        return;
+                    }
+                    var metadata = result.getRecordMetadata();
+                    log.info("Evento confirmado por Kafka -> topico '{}' particion {} offset {} key '{}'",
+                            metadata.topic(), metadata.partition(), metadata.offset(), key);
+                });
     }
 
     private String eventType(Object event) {

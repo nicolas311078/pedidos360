@@ -219,6 +219,10 @@ public class ProxyForwardFilter extends OncePerRequestFilter {
             return new Target(catalogUrl, !readOnly, false);
         }
         if (path.startsWith("/api/orders")) {
+            // Listado global de ordenes: solo personal de operacion (antes lo veia cualquier usuario autenticado).
+            if (method.equals("GET") && path.equals("/api/orders/all")) {
+                return new Target(ordersUrl, true, Set.of("OPERADOR", "ADMIN"));
+            }
             boolean operacion = method.equals("PUT") && path.matches("^/api/orders/\\d+/status$");
             if (operacion) {
                 return new Target(ordersUrl, true, Set.of("OPERADOR", "ADMIN"));

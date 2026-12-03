@@ -31,7 +31,7 @@ La parte **asíncrona** (EP3) usa **RabbitMQ** con un **cluster de 2 nodos**: lo
 | **Login doble** | Microsoft Entra ID (con roles) y Google (siempre como **CLIENTE**) |
 | **3 roles** | `CLIENTE` · `OPERADOR` · `ADMIN`, mapeados desde los App Roles de Entra ID |
 | **Catálogo** | Categorías y productos con foto por categoría, precio en CLP y stock |
-| **Carrito + órdenes** | Flujo completo hasta crear la orden; descuento de stock atómico |
+| **Carrito + órdenes** | Flujo completo hasta crear la orden; el stock se descuenta al aceptarla y se devuelve si se cancela |
 | **Dashboard admin** | KPIs de venta, distribución por estado, top productos y clientes |
 | **Estados legibles** | "En preparación" en vez de `EN_PREPARACION` en toda la UI |
 | **UI moderna** | Paleta violeta/fucsia, tarjetas y pills redondeadas, navbar con degradado |
@@ -53,7 +53,7 @@ flowchart TB
     CAT["ms-pedidos360-catalog · :8081"]
     ORD["ms-pedidos360-orders · :8082"]
     RMQ[["RabbitMQ cluster<br/>node1 :5672 · node2 :5673"]]
-    ADM["ms-pedidos360-rabbit-admin · :8084<br/>admin de colas/exchanges"]
+    ADM["ms-pedidos360-messaging-admin · :8084<br/>admin de RabbitMQ y Kafka"]
     DB[("PostgreSQL 16<br/>users_db · catalog_db · orders_db")]
     IDP["Microsoft Entra ID / Google"]
 
@@ -84,7 +84,7 @@ flowchart TB
 | Capa | Tecnología |
 |---|---|
 | **Frontend** | React 18 · React Router · Vite · nginx (producción) |
-| **Backend** | Java 21 · Spring Boot 3 · Spring Security · Maven |
+| **Backend** | Java 21 · Spring Boot 4.1 · Spring Security · Maven |
 | **Persistencia** | PostgreSQL 16 · Spring Data JPA (una DB por microservicio) |
 | **Mensajería** | RabbitMQ 3.13 (cluster de 2 nodos) · Spring AMQP · colas quorum + DLQ |
 | **Seguridad** | Spring Authorization Server (OAuth2 client) · JWT HS256 |
@@ -107,7 +107,7 @@ project-cloud-native-ev1-dev
 ├── ms-pedidos360-users/       # Usuarios, login OAuth2, emisión de JWT (:8083)
 ├── ms-pedidos360-catalog/     # Categorías, productos y stock (:8081)
 ├── ms-pedidos360-orders/      # Órdenes, reglas de negocio y productor de eventos (:8082)
-├── ms-pedidos360-rabbit-admin/ # Microservicio administrador de RabbitMQ (:8084)
+├── ms-pedidos360-messaging-admin/ # Administrador de RabbitMQ y Kafka (:8084)
 ├── docs/EP3-MENSAJERIA.md     # Diseño de mensajería asíncrona (topología, DLQ, demo)
 ├── docker-compose.yml         # Orquestación local
 ├── docker/postgres/init.sql   # Crea users_db, catalog_db y orders_db
@@ -130,7 +130,7 @@ project-cloud-native-ev1-dev
 | **ms-pedidos360-users** | 8083 | `users_db` | Usuarios, OAuth2 con Entra ID/Google y emisión de JWT |
 | **ms-pedidos360-catalog** | 8081 | `catalog_db` | CRUD de categorías y productos, control de stock |
 | **ms-pedidos360-orders** | 8082 | `orders_db` | Órdenes, estados, descuento de stock y publicación de eventos |
-| **ms-pedidos360-rabbit-admin** | 8084 | — | API REST para listar y administrar colas, exchanges y bindings |
+| **ms-pedidos360-messaging-admin** | 8084 | — | API REST para administrar RabbitMQ (colas, exchanges, bindings) y Kafka (tópicos, grupos, brokers) |
 
 > **Base de datos:** un mismo PostgreSQL con **una base por microservicio** (`users_db`, `catalog_db`, `orders_db`) — independencia de datos con footprint mínimo.
 
@@ -186,7 +186,7 @@ cd ms-pedidos360-bff        && ./mvnw spring-boot:run   # :8080
 cd ms-pedidos360-users      && ./mvnw spring-boot:run   # :8083
 cd ms-pedidos360-catalog    && ./mvnw spring-boot:run   # :8081
 cd ms-pedidos360-orders     && ./mvnw spring-boot:run   # :8082
-cd ms-pedidos360-rabbit-admin && ./mvnw spring-boot:run # :8084
+cd ms-pedidos360-messaging-admin && ./mvnw spring-boot:run # :8084
 cd FRONTEND                 && npm install && npm run dev
 ```
 
@@ -263,7 +263,7 @@ Las contraseñas de las cuentas locales se guardan usando BCrypt; el registro p�
 | `GET` | `/api/orders` | autenticado | Órdenes del usuario actual |
 | `GET` | `/api/orders/{id}` | autenticado | Detalle (solo de órdenes propias) |
 | `PUT` | `/api/orders/{id}/status` | OPERADOR/ADMIN | Cambia el estado (`CREADO` → `ACEPTADO` → `EN_PREPARACION` → `DESPACHADO` → `ENTREGADO`, o `CANCELADO`) |
-| `GET` | `/api/orders/all` | autenticado* | Todas las órdenes (la UI solo lo usa en vistas admin/operación) |
+| `GET` | `/api/orders/all` | OPERADOR/ADMIN | Todas las órdenes (un CLIENTE recibe `403`) |
 
 > El BFF agrega los headers `X-Forwarded-*` y `X-User-Email` automáticamente.
 
@@ -290,8 +290,12 @@ Las contraseñas de las cuentas locales se guardan usando BCrypt; el registro p�
 |---|---|---|---|
 | `GET` | `/api/kafka/topics` | ADMIN | Tópicos con particiones y réplicas |
 | `POST` | `/api/kafka/topics` | ADMIN | Crea tópico (`name`, `partitions`, `replicationFactor`) |
+| `PUT` | `/api/kafka/topics/{name}/config` | ADMIN | Actualiza `retentionMs` y/o `cleanupPolicy` |
+| `PUT` | `/api/kafka/topics/{name}/partitions` | ADMIN | Aumenta las particiones (`partitions` = nuevo total) |
 | `DELETE` | `/api/kafka/topics/{name}` | ADMIN | Elimina tópico |
 | `GET` | `/api/kafka/consumer-groups` | ADMIN | Estado, miembros y lag por grupo |
+| `DELETE` | `/api/kafka/consumer-groups/{groupId}` | ADMIN | Elimina un grupo sin consumidores activos (409 si está activo) |
+| `POST` | `/api/kafka/consumer-groups/{groupId}/reset-offsets` | ADMIN | Reinicia offsets (`to`: `earliest`/`latest`, `topic` opcional) con el grupo detenido |
 | `GET` | `/api/kafka/brokers` | ADMIN | Brokers del cluster |
 
 > Kafka **complementa** a RabbitMQ: `OrderEventBridge` publica en ambos. Un fallo de Kafka no afecta al evento Rabbit. Detalle completo en [`docs/EP5-KAFKA.md`](docs/EP5-KAFKA.md).

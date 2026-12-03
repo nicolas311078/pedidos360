@@ -22,6 +22,10 @@ spring:
         acknowledge-mode: manual
         default-requeue-rejected: false
         prefetch: 10
+        # Consumidores en paralelo por cola (auditoria y notificaciones no
+        # dependen del orden). Con 1 solo consumidor, RabbitMQ quedaba minutos
+        # por detras de Kafka en la prueba de estres de 10.000 pedidos.
+        concurrency: ${RABBITMQ_LISTENER_CONCURRENCY:3}
         # No Romper el arranque si RabbitMQ aun no esta listo.
         missing-queues-fatal: false
   # --- Kafka (EP5) ----------------------------------------------------------
@@ -41,8 +45,15 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       auto-offset-reset: earliest
     listener:
-      # manual_immediate permite acknowledge() y nack(Duration) en los consumidores.
-      ack-mode: manual_immediate
+      # ACK manual: el consumidor llama a acknowledge() solo cuando la analitica
+      # se guardo. Con "manual" Spring confirma los offsets reconocidos en bloque
+      # al terminar cada poll; "manual_immediate" hace un commit sincrono por
+      # mensaje y, en la prueba de estres, limitaba el consumo a ~70 eventos/s
+      # (ver docs/STRESS-TEST-KAFKA.md). Ante una caida se pueden reentregar los
+      # mensajes del ultimo poll: la idempotencia por eventId evita duplicados.
+      ack-mode: ${KAFKA_LISTENER_ACK_MODE:manual}
+      # 3 hilos por listener: cada hilo toma una de las 3 particiones del topico.
+      concurrency: ${KAFKA_LISTENER_CONCURRENCY:3}
   security:
     oauth2:
       client:
@@ -128,3 +139,7 @@ kafka:
     status: ${KAFKA_STATUS_TOPIC:pedidos.estados.v1}
   created-group: ${KAFKA_CREATED_GROUP:pedidos-created-group}
   status-group: ${KAFKA_STATUS_GROUP:pedidos-status-group}
+  # Reintentos del consumidor antes de enviar el mensaje al dead letter topic (<topico>.DLT).
+  retry:
+    interval-ms: ${KAFKA_RETRY_INTERVAL_MS:2000}
+    max-attempts: ${KAFKA_RETRY_MAX_ATTEMPTS:3}

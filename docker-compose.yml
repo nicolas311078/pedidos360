@@ -118,6 +118,10 @@ services:
   kafka-1:
     image: confluentinc/cp-kafka:7.6.1
     container_name: kafka-1
+    # Si el contenedor se recrea antes de que ZooKeeper expire la sesion
+    # anterior, /brokers/ids/N sigue existiendo y el broker sale con
+    # NodeExistsException; al reintentar, la sesion ya expiro y arranca.
+    restart: on-failure
     depends_on:
       - zookeeper-1
       - zookeeper-2
@@ -142,10 +146,17 @@ services:
       - "9092:9092"
     volumes:
       - kafka-1-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server kafka-1:29092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 15s
+      retries: 20
+      start_period: 40s
 
   kafka-2:
     image: confluentinc/cp-kafka:7.6.1
     container_name: kafka-2
+    restart: on-failure
     depends_on:
       - zookeeper-1
       - zookeeper-2
@@ -170,10 +181,17 @@ services:
       - "9093:9092"
     volumes:
       - kafka-2-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server kafka-2:29092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 15s
+      retries: 20
+      start_period: 40s
 
   kafka-3:
     image: confluentinc/cp-kafka:7.6.1
     container_name: kafka-3
+    restart: on-failure
     depends_on:
       - zookeeper-1
       - zookeeper-2
@@ -198,6 +216,12 @@ services:
       - "9094:9092"
     volumes:
       - kafka-3-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server kafka-3:29092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 15s
+      retries: 20
+      start_period: 40s
 
   kafka-ui:
     image: provectuslabs/kafka-ui:v0.7.2
@@ -224,7 +248,11 @@ services:
       rabbitmq-node1:
         condition: service_healthy
       kafka-1:
-        condition: service_started
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
     environment:
       DB_HOST: db
       DB_PORT: 5432
@@ -246,7 +274,7 @@ services:
       RABBITMQ_USERNAME: ${RABBITMQ_USER:-pedidos360}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-pedidos360}
       MESSAGING_DLQ_MONITOR_ENABLED: ${MESSAGING_DLQ_MONITOR_ENABLED:-true}
-      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
       KAFKA_CREATED_TOPIC: pedidos.creados.v1
       KAFKA_STATUS_TOPIC: pedidos.estados.v1
       KAFKA_CREATED_GROUP: pedidos-created-group
@@ -282,7 +310,11 @@ services:
       rabbitmq-node1:
         condition: service_healthy
       kafka-1:
-        condition: service_started
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
     environment:
       DB_HOST: db
       DB_PORT: 5432
@@ -295,11 +327,12 @@ services:
       RABBITMQ_USERNAME: ${RABBITMQ_USER:-pedidos360}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-pedidos360}
       MESSAGING_DLQ_MONITOR_ENABLED: ${MESSAGING_DLQ_MONITOR_ENABLED:-true}
-      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
       KAFKA_CREATED_TOPIC: pedidos.creados.v1
       KAFKA_STATUS_TOPIC: pedidos.estados.v1
       KAFKA_PARTITIONS: 3
       KAFKA_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
     ports:
       - "8082:8082"
 
@@ -312,9 +345,13 @@ services:
       rabbitmq-node1:
         condition: service_healthy
       kafka-1:
-        condition: service_started
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
     environment:
-      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092
+      KAFKA_BOOTSTRAP_SERVERS: kafka-1:29092,kafka-2:29092,kafka-3:29092
       RABBITMQ_MANAGEMENT_URL: http://rabbitmq-node1:15672
       RABBITMQ_MANAGEMENT_USER: ${RABBITMQ_USER:-pedidos360}
       RABBITMQ_MANAGEMENT_PASSWORD: ${RABBITMQ_PASSWORD:-pedidos360}

@@ -18,12 +18,15 @@ import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class OrderService {
+
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(OrderService.class);
 
     private final OrderRepository orderRepository;
     private final RestClient restClient;
@@ -102,6 +105,11 @@ public class OrderService {
         if (order.getStatus() == OrderStatus.CANCELADO || order.getStatus() == OrderStatus.ENTREGADO) {
             throw new IllegalStateException("No se puede cambiar el estado desde " + order.getStatus());
         }
+        if (order.getStatus() == newStatus) {
+            // Mismo estado: no hay cambio, asi que no se vuelve a descontar stock
+            // ni se republican eventos.
+            return order;
+        }
         if (!isAllowedTransition(order.getStatus(), newStatus)) {
             throw new IllegalStateException(
                     "No se puede pasar de " + order.getStatus() + " a " + newStatus);
@@ -109,10 +117,13 @@ public class OrderService {
         OrderStatus previousStatus = order.getStatus();
         order.setStatus(newStatus);
 
-        // Regla de negocio de la guía: el stock disminuye al ACEPTAR el pedido.
         if (newStatus == OrderStatus.ACEPTADO) {
+            // Regla de negocio de la guía: el stock disminuye al ACEPTAR el pedido.
+            reserveStock(order);
+        } else if (newStatus == OrderStatus.CANCELADO && previousStatus != OrderStatus.CREADO) {
+            // El stock ya se habia descontado al aceptar: se devuelve al cancelar.
             for (OrderItem item : order.getItems()) {
-                decrementStock(item.getProductId(), item.getQuantity());
+                adjustStock(item.getProductId(), item.getQuantity());
             }
         }
         Order saved = orderRepository.save(order);
@@ -153,12 +164,42 @@ public class OrderService {
         }
     }
 
-    private void decrementStock(Long productId, int quantity) {
-        restClient.patch()
-                .uri(catalogUrl + "/api/catalog/products/{id}/stock", productId)
-                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                .body(Map.of("delta", -quantity))
-                .retrieve()
-                .toBodilessEntity();
+    /**
+     * Descuenta el stock de todos los items. Si un producto falla, devuelve el
+     * stock de los que ya se habian descontado para no dejar el catalogo a medias.
+     */
+    private void reserveStock(Order order) {
+        List<OrderItem> descontados = new ArrayList<>();
+        try {
+            for (OrderItem item : order.getItems()) {
+                adjustStock(item.getProductId(), -item.getQuantity());
+                descontados.add(item);
+            }
+        } catch (RuntimeException ex) {
+            for (OrderItem item : descontados) {
+                try {
+                    adjustStock(item.getProductId(), item.getQuantity());
+                } catch (RuntimeException rollbackError) {
+                    log.error("No se pudo devolver el stock del producto {} tras un fallo al aceptar el pedido {}",
+                            item.getProductId(), order.getId(), rollbackError);
+                }
+            }
+            throw ex;
+        }
+    }
+
+    /** Aplica una variacion de stock en el catalogo (delta negativo = descuenta). */
+    private void adjustStock(Long productId, int delta) {
+        try {
+            restClient.patch()
+                    .uri(catalogUrl + "/api/catalog/products/{id}/stock", productId)
+                    .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                    .body(Map.of("delta", delta))
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (HttpClientErrorException ex) {
+            throw new IllegalStateException(
+                    "No se pudo ajustar el stock del producto " + productId + " (" + ex.getStatusCode() + ")");
+        }
     }
 }

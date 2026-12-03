@@ -410,6 +410,8 @@ export function AdminMessagingPage() {
                 <th>Tópico</th>
                 <th>Particiones</th>
                 <th>Réplicas</th>
+                <th>Retención</th>
+                <th>Cleanup</th>
                 <th></th>
               </tr>
             </thead>
@@ -421,6 +423,8 @@ export function AdminMessagingPage() {
                     <td>{topic.name}</td>
                     <td>{topic.partitions}</td>
                     <td>{topic.replicationFactor}</td>
+                    <td>{topic.retentionMs != null ? `${Math.round(topic.retentionMs / 3600000)} h` : '-'}</td>
+                    <td>{topic.cleanupPolicy ?? '-'}</td>
                     <td>
                       <button
                         className="btn btn-danger btn-sm"

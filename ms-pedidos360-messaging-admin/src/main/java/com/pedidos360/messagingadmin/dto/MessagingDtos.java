@@ -44,7 +44,14 @@ public final class MessagingDtos {
     public record NewBinding(String exchange, String queue, String routingKey) {
     }
 
-    public record KafkaTopicInfo(String name, int partitions, int replicationFactor) {
+    /** Topico con su configuracion: particiones, replicas, retencion y cleanup.policy. */
+    public record KafkaTopicInfo(
+            String name,
+            int partitions,
+            int replicationFactor,
+            Long retentionMs,
+            String cleanupPolicy,
+            Integer minInsyncReplicas) {
     }
 
     public record KafkaGroupInfo(
@@ -56,5 +63,21 @@ public final class MessagingDtos {
     }
 
     public record NewKafkaTopic(String name, int partitions, int replicationFactor) {
+    }
+
+    /** Cambios de configuracion de un topico existente (los campos nulos no se tocan). */
+    public record UpdateTopicConfig(Long retentionMs, String cleanupPolicy) {
+    }
+
+    /** Nuevo total de particiones (Kafka solo permite aumentarlas). */
+    public record UpdatePartitions(int partitions) {
+    }
+
+    /**
+     * Reinicio de offsets de un consumer group: "earliest" (reprocesar todo,
+     * replay) o "latest" (saltar lo pendiente). Si topic es nulo se aplica a
+     * todos los topicos que el grupo tiene confirmados.
+     */
+    public record ResetOffsets(String topic, String to) {
     }
 }

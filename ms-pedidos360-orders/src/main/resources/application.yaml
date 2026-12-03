@@ -28,6 +28,10 @@ spring:
   # para usar el ObjectMapper (tools.jackson) que ya usa el microservicio.
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    admin:
+      # Actualiza retencion/cleanup de topicos que ya existian (p. ej. creados
+      # antes por auto-create con los valores por defecto del broker).
+      modify-topic-configs: true
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
@@ -76,7 +80,13 @@ kafka:
   topics:
     created: ${KAFKA_CREATED_TOPIC:pedidos.creados.v1}
     status: ${KAFKA_STATUS_TOPIC:pedidos.estados.v1}
+  # Los topicos los crea KafkaTopicsConfig al arrancar (KafkaAdmin).
   partitions: ${KAFKA_PARTITIONS:3}
   replication-factor: ${KAFKA_REPLICATION_FACTOR:3}
-  retention-ms: ${KAFKA_RETENTION_MS:604800000}
-  cleanup-policy: ${KAFKA_CLEANUP_POLICY:delete}
+  min-insync-replicas: ${KAFKA_MIN_INSYNC_REPLICAS:2}
+  retention:
+    created-ms: ${KAFKA_CREATED_RETENTION_MS:604800000}
+    status-ms: ${KAFKA_STATUS_RETENTION_MS:2592000000}
+  cleanup-policy:
+    created: ${KAFKA_CREATED_CLEANUP_POLICY:delete}
+    status: ${KAFKA_STATUS_CLEANUP_POLICY:compact,delete}
