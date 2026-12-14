@@ -2,7 +2,12 @@ import axios from 'axios'
 
 export const TOKEN_KEY = 'pedidos360_token'
 
-export const api = axios.create()
+// En la nube (build de produccion) todas las llamadas /api pasan por el API
+// Gateway de AWS, que valida el JWT antes de llegar al BFF. En local queda
+// vacio: las rutas son relativas y el proxy de Vite las envia al BFF.
+export const api = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || ''
+})
 
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem(TOKEN_KEY)

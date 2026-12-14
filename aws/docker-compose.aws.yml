@@ -1,6 +1,7 @@
 # Override para la EC2 de AWS (EFT): se usa junto al docker-compose.yml principal.
 #   docker compose -f docker-compose.yml -f aws/docker-compose.aws.yml up -d
-# - Frontend: build de produccion (Vite + nginx) en el puerto 4200 detras del ALB.
+# - Frontend: build de produccion (Vite + nginx) en el puerto 4200 detras del ALB;
+#   sus llamadas /api van al API Gateway (VITE_API_BASE_URL).
 # - Kafka: heap acotado para que el stack completo quepa en una t3.large (8 GB).
 services:
   frontend:
@@ -9,6 +10,8 @@ services:
       dockerfile: Dockerfile.prod
       args:
         VITE_PUBLIC_BFF_URL: ${VITE_PUBLIC_BFF_URL}
+        # Todas las llamadas /api del navegador pasan por el API Gateway (JWT authorizer).
+        VITE_API_BASE_URL: ${VITE_PUBLIC_BFF_URL}
     ports: !override
       - "4200:80"
 
