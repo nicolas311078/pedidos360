@@ -40,6 +40,9 @@ aws s3 cp s3://$BUCKET/app.env $APP_DIR/.env
 sed -i 's/\r$//' $APP_DIR/.env
 # URLs publicas de la nube (reemplazan las de localhost)
 sed -i -E '/^(AZURE_REDIRECT_URI|GOOGLE_REDIRECT_URI|SPA_BASE_URL|BFF_PUBLIC_BASE|VITE_PUBLIC_BFF_URL|VITE_BFF_URL)=/d' $APP_DIR/.env
+# El .env puede no terminar en salto de linea: sin este echo la primera
+# variable agregada quedaria pegada a la ultima linea y no se leeria.
+echo >> $APP_DIR/.env
 cat >> $APP_DIR/.env <<ENVEOF
 AZURE_REDIRECT_URI=$API_URL/login/oauth2/code/azure
 GOOGLE_REDIRECT_URI=$API_URL/login/oauth2/code/google
