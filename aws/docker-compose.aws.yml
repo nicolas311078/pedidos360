@@ -1,0 +1,23 @@
+# Override para la EC2 de AWS (EFT): se usa junto al docker-compose.yml principal.
+#   docker compose -f docker-compose.yml -f aws/docker-compose.aws.yml up -d
+# - Frontend: build de produccion (Vite + nginx) en el puerto 4200 detras del ALB.
+# - Kafka: heap acotado para que el stack completo quepa en una t3.large (8 GB).
+services:
+  frontend:
+    build:
+      context: ./FRONTEND
+      dockerfile: Dockerfile.prod
+      args:
+        VITE_PUBLIC_BFF_URL: ${VITE_PUBLIC_BFF_URL}
+    ports: !override
+      - "4200:80"
+
+  kafka-1:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+  kafka-2:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+  kafka-3:
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"

@@ -1,6 +1,7 @@
 package com.pedidos360.users.config;
 
 import com.pedidos360.users.messaging.InvalidEventPayloadException;
+import org.apache.kafka.common.TopicPartition;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,7 +30,11 @@ public class KafkaConsumerErrorConfig {
             @Value("${kafka.retry.interval-ms:2000}") long intervalMs,
             @Value("${kafka.retry.max-attempts:3}") long maxAttempts) {
 
-        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafkaTemplate);
+        // Destino explicito "<topico>.DLT" (misma particion): Spring Kafka 4 cambio el
+        // sufijo por defecto a "-dlt" y, sin esto, se autocreaba otro topico en lugar de
+        // usar los .DLT declarados por orders (KafkaTopicsConfig) con retencion de 30 dias.
+        DeadLetterPublishingRecoverer recoverer = new DeadLetterPublishingRecoverer(kafkaTemplate,
+                (record, ex) -> new TopicPartition(record.topic() + ".DLT", record.partition()));
         DefaultErrorHandler handler = new DefaultErrorHandler(recoverer, new FixedBackOff(intervalMs, maxAttempts));
         handler.setCommitRecovered(true);
         handler.addNotRetryableExceptions(InvalidEventPayloadException.class);

@@ -384,8 +384,9 @@ services:
       ORDERS_URL: http://ms-pedidos360-orders:8082
       BFF_PUBLIC_BASE: ${BFF_PUBLIC_BASE:-http://localhost:8080}
       JWT_SECRET: ${JWT_SECRET:?se requiere JWT_SECRET}
-      MESSAGING_ADMIN_URL: ${MESSAGING_ADMIN_URL:-http://ms-pedidos360-messaging-admin:8084}
-      KAFKA_ADMIN_URL: ${KAFKA_ADMIN_URL:-http://ms-pedidos360-messaging-admin:8084}
+      # URL interna fija: un MESSAGING_ADMIN_URL=localhost del .env apuntaria al propio contenedor del BFF.
+      MESSAGING_ADMIN_URL: http://ms-pedidos360-messaging-admin:8084
+      KAFKA_ADMIN_URL: http://ms-pedidos360-messaging-admin:8084
     ports:
       - "8080:8080"
 
