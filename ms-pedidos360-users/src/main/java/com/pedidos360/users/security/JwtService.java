@@ -42,7 +42,9 @@ public class JwtService {
                 .subject(userDetails.getUsername())
                 .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(new Date(System.currentTimeMillis() + jwtExpiration))
-                .signWith(getSignKey())
+                // HS256 explicito: sin el, jjwt elige HS512 con una clave de 64+ bytes
+                // y el authorizer Lambda del API Gateway (solo HS256) rechaza el token.
+                .signWith(getSignKey(), Jwts.SIG.HS256)
                 .compact();
     }
 

@@ -3,8 +3,11 @@
 # - Frontend: build de produccion (Vite + nginx) en el puerto 4200 detras del ALB;
 #   sus llamadas /api van al API Gateway (VITE_API_BASE_URL).
 # - Kafka: heap acotado para que el stack completo quepa en una t3.large (8 GB).
+# - restart unless-stopped: al reiniciarse el lab de AWS Academy la EC2 se
+#   enciende sola y todo el stack vuelve a levantarse sin intervencion.
 services:
   frontend:
+    restart: unless-stopped
     build:
       context: ./FRONTEND
       dockerfile: Dockerfile.prod
@@ -16,11 +19,50 @@ services:
       - "4200:80"
 
   kafka-1:
+    restart: unless-stopped
     environment:
       KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
   kafka-2:
+    restart: unless-stopped
     environment:
       KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
   kafka-3:
+    restart: unless-stopped
     environment:
       KAFKA_HEAP_OPTS: "-Xms512m -Xmx512m"
+
+  db:
+    restart: unless-stopped
+
+  rabbitmq-node1:
+    restart: unless-stopped
+
+  rabbitmq-node2:
+    restart: unless-stopped
+
+  zookeeper-1:
+    restart: unless-stopped
+
+  zookeeper-2:
+    restart: unless-stopped
+
+  zookeeper-3:
+    restart: unless-stopped
+
+  kafka-ui:
+    restart: unless-stopped
+
+  ms-pedidos360-users:
+    restart: unless-stopped
+
+  ms-pedidos360-catalog:
+    restart: unless-stopped
+
+  ms-pedidos360-orders:
+    restart: unless-stopped
+
+  ms-pedidos360-messaging-admin:
+    restart: unless-stopped
+
+  ms-pedidos360-bff:
+    restart: unless-stopped
